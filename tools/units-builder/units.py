@@ -2,9 +2,9 @@
 PHET = 'PhET Interactive Simulations, University of Colorado Boulder (phet.colorado.edu), CC BY 4.0 / GPL.'
 
 SIMS = {
-    'fluids':  {'file': 'sims/fluids-lab.html', 'kind': 'xl', 'ar': '1008 / 676',
+    'fluids':  {'file': 'sims/fluids-lab.html', 'kind': 'xl', 'ar': '1008 / 718',
                 'credit': 'Under Pressure, Flow and Water Tower are HTML5 ports of PhET “Fluid Pressure and Flow”; Buoyancy is inspired by PhET “Buoyancy”. ' + PHET + ' Other tabs are original.'},
-    'green':   {'file': 'sims/greenhouse-lab.html', 'kind': 'xl', 'ar': '1008 / 676',
+    'green':   {'file': 'sims/greenhouse-lab.html', 'kind': 'xl', 'ar': '1008 / 718',
                 'credit': 'Greenhouse tabs are original, with ideas from PhET “Greenhouse Effect” and “Blackbody Spectrum”. ' + PHET},
     'scope':   {'file': 'sims/electroscope.html', 'kind': 'panel', 'ar': '1100 / 650', 'credit': 'Charging &amp; the Electroscope is original.'},
     'hockey':  {'file': 'sims/electric-field-hockey.html', 'kind': 'plain', 'ar': '700 / 680', 'credit': 'Electric Field Hockey is an HTML5 port of the PhET sim. ' + PHET},
@@ -716,7 +716,7 @@ UNITS = {
 }
 
 # ------------------------------------------------------------------ extra sims
-SIMS['plates'] = {'file': 'sims/plate-tectonics.html', 'kind': 'xl', 'ar': '1008 / 676',
+SIMS['plates'] = {'file': 'sims/plate-tectonics.html', 'kind': 'xl', 'ar': '1008 / 718',
                   'credit': 'Crust and Plate Motion are an HTML5 port of PhET “Plate Tectonics”. ' + PHET + ' Other tabs are original; plate boundaries from Bird (2003), earthquake and volcano data from USGS and Smithsonian GVP.'}
 
 AB = 'Algebra-Based Physics'
