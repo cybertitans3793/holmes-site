@@ -42,11 +42,9 @@ input.ans{width:80px;font:13px Arial;padding:2px 4px}
 .mw math{display:block;text-align:left;margin:4px 0;font-size:1em;overflow-x:auto;max-width:100%}.mw math.ans,.mw math.ans *{font-weight:700}.mw p.st{margin:3px 0}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@500;700&display=swap"><style id="holmes-embed">
+/* the sim's own screen tabs stay visible: the site shows each lab as ONE tab, so these are how students switch screens (frame is 1008 / 718) */
 html,body{background:#fff!important}
 #wrap{background:#fff!important}
-#tabs{display:none!important}
-#stage{top:0!important}
-#app{height:676px!important}
 .ptpanel{background:#fff!important;border:2px solid #111!important;border-radius:0!important;box-shadow:3px 3px 0 #111!important}
 .ptpanel,.pttitle,.ptrow,.ptbtn,.pttext{font-family:"Space Grotesk",Arial,sans-serif!important}
 .pttitle{font-weight:700!important}
@@ -1693,7 +1691,7 @@ EXTRA_TABS.push(function (stage) {
 <script>(function () {
   'use strict';
   var app = document.getElementById('app'), stage = document.getElementById('stage');
-  function fit() { var s = Math.min(window.innerWidth / 1008, window.innerHeight / 676); app.style.transform = 'scale(' + s + ')'; app.style.marginRight = (1008 * s - 1008) + 'px'; app.style.marginBottom = (676 * s - 676) + 'px'; }
+  function fit() { var s = Math.min(window.innerWidth / 1008, window.innerHeight / 718); app.style.transform = 'scale(' + s + ')'; app.style.marginRight = (1008 * s - 1008) + 'px'; app.style.marginBottom = (718 * s - 718) + 'px'; }
   window.addEventListener('resize', fit); fit();
   var tabs = (window.EXTRA_TABS || []).map(function (f) { var x = f(stage, { select: function (n) { select(n); } }); return { name: x.name, t: x }; });
   var bar = document.getElementById('tabs'), cur = null;
