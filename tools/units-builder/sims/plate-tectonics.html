@@ -1695,6 +1695,9 @@ function PlateMotionTab(stage, glr, overlay) {
   PIECES.forEach(function (pc, i) { for (var k = 0; k < 2; k++) self2.pieces.push({ type: pc[0], h: pc[1], g: pc[2], home: self2.pieceHome(i), pos: self2.pieceHome(i), placed: false }); });
   // view options + reset panel (bottom, between toolbox and chooser)
   var vo = this.viewOptions(this.root, true); vo.style.bottom = '10px'; this.vo = vo;
+  this.showConvection = false;
+  var lc = el('label', { cls: 'ptrow' }, vo), cc = el('input', { type: 'checkbox' }, lc); el('span', { text: ' Show Convection' }, lc);
+  cc.onchange = function () { self.showConvection = cc.checked; }; this.convBox = cc;
   var rp = this.resetPanel = panel(this.root, 'bottom:25px;padding:0;background:none;border:none;box-shadow:none;display:flex;flex-direction:column;gap:15px;align-items:center');
   this.rewindBtn = el('button', { cls: 'ptbtn', text: 'Rewind' }, rp); this.newCrustBtn = el('button', { cls: 'ptbtn', text: 'New Crust' }, rp); var ra = el('button', { cls: 'ptbtn', text: 'Reset All' }, rp);
   this.rewindBtn.onclick = function () { if (!self.model.animationStarted) return; self.model.rewind(); self.clock.running = false; self.clock.reset(); };
@@ -1749,7 +1752,7 @@ function arrowIcon(type, col) {
 }
 PM.resetAll = function () {
   this.cam.zoomRatio = 1; this.model.resetAll(); this.colorMode = 'DENSITY'; this.tools.list.length = 0;
-  this.showLabels = false; this.showWater = false; this.setAuto(false);
+  this.showLabels = false; this.showWater = false; this.showConvection = false; if (this.convBox) this.convBox.checked = false; this.setAuto(false);
   this.clock.running = false; this.clock.timeLimit = Infinity; this.clock.reset(); this.speed = 1; this.speedSlider.value = 1;
   this.pieces.forEach(function (p) { p.placed = false; p.pos = p.home; });
   this.syncViewOptions();
@@ -1800,6 +1803,7 @@ PM.frame = function (dt) {
   if (this.waterBox) { this.waterBox.disabled = !both; this.waterLabel.style.color = both ? '' : '#999'; }
   this.buildMotionChooser();
   var ctx = this.ctx; ctx.clearRect(0, 0, W, H);
+  if (this.showConvection) this.drawConvection(ctx); else this._cvT = null;
   if (this.showLabels) this.drawLabels(ctx);
   if (!both) this.drawChooser(ctx);
   this.drawPieces(ctx);
@@ -1825,6 +1829,64 @@ PM.drawLabels = function (ctx) {
   m.rangeLabels.forEach(function (rl) { if (rl.plate.disposed) return; drawRangeLabel(ctx, cam, cam.view(rl.top()), cam.view(rl.bottom()), rl.label, 1, labelColor(mode, true)); });
   m.textLabels.forEach(function (tl) { drawTextLabel(ctx, cam, cam.view(tl.pos), tl.label, 1, labelColor(mode, true)); });
 };
+/* Mantle convection overlay (not in PhET): a cartoon of the flow under the plates, drawn on the front face.
+   Two loops in the asthenosphere; the arrows move only when the plates move, at about the plates' speed. */
+PM.drawConvection = function (ctx) {
+  var m = this.model, cam = this.cam;
+  if (!m.hasBothPlates()) return;
+  var mt = m.motionType || (this.isAuto ? m.motionTypeIfStarted : null);
+  var t = this.clock.t, d = this._cvT == null ? 0 : t - this._cvT; this._cvT = t;
+  if (d > 0 && d < 5) this._cvPhase = (this._cvPhase || 0) + d * 23; // km of flow per million years, about the plates' speed here
+  var phase = this._cvPhase || 0, L = m.leftPlateType, R = m.rightPlateType;
+  var sub = mt === 'CONVERGENT' && !(L.continental && R.continental) ? (L.density > R.density ? 'L' : 'R') : null;
+  var msg = !mt ? 'Move a plate to see which way the mantle flows under it.' :
+    mt === 'DIVERGENT' ? 'Hot rock rises under the boundary and spreads out sideways, carrying the plates apart.' :
+    mt === 'TRANSFORM' ? 'Transform boundary: the plates slide past each other sideways, so there is no rising or sinking flow to draw here.' :
+    sub ? 'The flow comes together and sinks under the boundary. The denser plate sinks with it.' :
+    'The flow comes together and sinks under the boundary, pushing the plates into each other.';
+  // key
+  var bx = 10, by = 52, bw = 300;
+  ctx.font = '12px "Space Grotesk",Arial'; var lines = wrapText(ctx, msg, bw - 20);
+  var bh = 52 + lines.length * 15;
+  roundRect(ctx, bx, by, bw, bh, 6, 'rgba(255,255,255,0.93)', '#888');
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = '#000'; ctx.font = 'bold 13px "Space Grotesk",Arial';
+  ctx.fillText('Mantle convection (cartoon)', bx + 10, by + 7);
+  ctx.font = '12px "Space Grotesk",Arial'; ctx.fillStyle = 'rgb(220,100,20)'; ctx.fillText('▶ hot rock rising', bx + 10, by + 26);
+  ctx.fillStyle = 'rgb(40,120,220)'; ctx.fillText('▶ cooler rock sinking', bx + 130, by + 26);
+  ctx.fillStyle = '#222'; lines.forEach(function (ln, i) { ctx.fillText(ln, bx + 10, by + 46 + i * 15); });
+  if (!mt || mt === 'TRANSFORM') return;
+  // loops: rising (divergent) or sinking (convergent) under the boundary at x = 0
+  var YT = -65000, YB = -185000, cy = (YT + YB) / 2, b = (YT - YB) / 2, a = 175000;
+  var shear = sub === 'R' ? -0.6 : sub === 'L' ? 0.6 : 0; // the sinking side leans the way the slab dips
+  var self = this;
+  [[-195000, mt === 'DIVERGENT' ? 1 : -1], [195000, mt === 'DIVERGENT' ? -1 : 1]].forEach(function (cell) {
+    var cx = cell[0], sgn = cell[1], N = 160, pts = [], scr = [], hot = [], cum = [0];
+    for (var i = 0; i <= N; i++) {
+      var ph = sgn * 2 * Math.PI * i / N, x = cx + a * Math.cos(ph), y = cy + b * Math.sin(ph);
+      x += shear * (YT - y);
+      pts.push([x, y]); scr.push(cam.project(cam.view([x, y, 0]))); hot.push((1 + sgn * Math.cos(ph)) / 2);
+      if (i) cum.push(cum[i - 1] + Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]) / 1000);
+    }
+    var tot = cum[N];
+    ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (i = 0; i < N; i++) { ctx.strokeStyle = cvMix(hot[i], 0.85); ctx.beginPath(); ctx.moveTo(scr[i][0], scr[i][1]); ctx.lineTo(scr[i + 1][0], scr[i + 1][1]); ctx.stroke(); }
+    ctx.lineCap = 'butt';
+    var n = Math.round(tot / 70), sp = tot / n, j = 0;
+    for (var k = 0; k < n; k++) {
+      var s = (phase + k * sp) % tot;
+      while (j > 0 && cum[j] > s) j--; while (j < N - 1 && cum[j + 1] < s) j++;
+      var f = (s - cum[j]) / ((cum[j + 1] - cum[j]) || 1), p0 = scr[j], p1 = scr[j + 1];
+      cvArrow(ctx, p0[0] + (p1[0] - p0[0]) * f, p0[1] + (p1[1] - p0[1]) * f, Math.atan2(p1[1] - p0[1], p1[0] - p0[0]), 9, cvMix(hot[j], 1));
+    }
+  });
+};
+function cvMix(t, al) { var H = [255, 130, 40], C = [60, 150, 255]; return 'rgba(' + [0, 1, 2].map(function (i) { return Math.round(C[i] + (H[i] - C[i]) * t); }).join(',') + ',' + al + ')'; }
+function cvArrow(ctx, x, y, ang, sz, col) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  ctx.beginPath(); ctx.moveTo(sz, 0); ctx.lineTo(-sz * 0.7, sz * 0.62); ctx.lineTo(-sz * 0.35, 0); ctx.lineTo(-sz * 0.7, -sz * 0.62); ctx.closePath();
+  ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.stroke(); ctx.restore();
+}
+function wrapText(ctx, txt, w) { var out = [], cur = ''; txt.split(' ').forEach(function (wd) { var t = cur ? cur + ' ' + wd : wd; if (ctx.measureText(t).width > w && cur) { out.push(cur); cur = wd; } else cur = t; }); if (cur) out.push(cur); return out; }
 PM.drawChooser = function (ctx) {
   var x = this.chooserPos[0], y = this.chooserPos[1];
   roundRect(ctx, x, y, 480, 150, 8, 'rgb(238,238,238)', '#888');
@@ -2441,7 +2503,8 @@ EXTRA_TABS.push(function (stage) {
   el('div', { cls: 'pttitle', text: 'View' }, ctlP);
   XL.radios(ctlP, [[false, 'Whole Earth'], [true, 'Zoom: top 700 km']], S.zoom, function (v) { S.zoom = v; S.depth = v ? Math.min(S.depth, 690) : S.depth; });
   el('div', { style: 'height:6px' }, ctlP);
-  XL.check(ctlP, 'Mantle convection', S.convect, function (v) { S.convect = v; });
+  XL.check(ctlP, 'Mantle convection', S.convect, function (v) { S.convect = v; convKey.style.display = v ? '' : 'none'; });
+  var convKey = el('div', { style: 'font-size:11px;line-height:1.35;margin:2px 0 4px 20px', html: '<span style="color:#e8701c">▶ orange</span>: hot rock rising<br><span style="color:#2f80d8">▶ blue</span>: cooler rock sinking<br><b>White arrows</b>: plates carried along on top' }, ctlP);
   XL.check(ctlP, 'Layer labels', S.labels, function (v) { S.labels = v; });
   var info = XL.panel(root, 'left:628px;top:10px;width:370px;padding:8px 12px');
   var hint = el('div', { style: 'position:absolute;left:10px;bottom:10px;color:#cfe3f5;font:12px "Space Grotesk",Arial;max-width:300px', html: 'Drag the <b style="color:#ffd34d">probe</b> (or click anywhere inside Earth) to dig down.' }, root);
@@ -2451,29 +2514,88 @@ EXTRA_TABS.push(function (stage) {
     if (!S.zoom) return { cx: 312, cy: 345, k: 300 / RE, maxD: RE };
     var k = 560 / 700; return { cx: 312, cy: 60 + RE * k, k: k, maxD: 700 };
   }
-  function particlesInit() {
+  function particlesInit() { // liquid outer core: swirling dots
     var P = [];
-    for (var i = 0; i < 900; i++) P.push({ r: 3480 + 30 + Math.random() * (6271 - 3510), th: Math.random() * Math.PI * 2, core: false });
-    for (i = 0; i < 260; i++) P.push({ r: 1300 + Math.random() * (3400 - 1300), th: Math.random() * Math.PI * 2, core: true });
-    for (i = 0; i < 500; i++) P.push({ r: 6371 - 700 + Math.random() * 600, th: (Math.random() - 0.5) * 0.24, shallow: true });
+    for (var i = 0; i < 260; i++) P.push({ r: 1300 + Math.random() * (3400 - 1300), th: Math.random() * Math.PI * 2, core: true });
     return P;
   }
   var PARTS = particlesInit();
-  var NC = 6, RI = 3480, RO = 6290;
-  function mantleVel(r, th) { // streamfunction psi = sin(NC*th) * sin(pi*(r-RI)/(RO-RI))
-    var a = Math.PI * (r - RI) / (RO - RI), s = Math.sin(NC * th), c = Math.cos(NC * th);
-    var vr = NC * c * Math.sin(a) / r, vth = -s * Math.cos(a) * Math.PI / (RO - RI);
-    return [vr * 700, vth * 700]; // km per unit time / rad
-  }
+  // ---- mantle convection: NC pairs of cells (a cartoon; the real pattern is messier) ----
+  // streamfunction psi = sin(NC*(th-OFF)) * sin(pi*(r-RI)/(RO-RI)); rising where cos(NC*(th-OFF)) > 0
+  var NC = 3, RI = 3480, RO = 6290, OFF = Math.PI / 12; // ridges at 15°, 135°, 255°; trenches at 75°, 195°, 315° (clockwise from the top)
+  function mantleVr(r, th) { return Math.cos(NC * (th - OFF)) * Math.sin(Math.PI * (r - RI) / (RO - RI)); }
+  var LOOPS = (function () { // closed streamlines, each a list of [r, th] in flow order
+    var out = [];
+    for (var k = 0; k < 2 * NC; k++) [0.3, 0.78].forEach(function (c) {
+      var a0 = Math.asin(c), N = 70, outer = [], inner = [];
+      for (var i = 0; i <= N; i++) {
+        var u = a0 + (Math.PI - 2 * a0) * (1 - Math.cos(Math.PI * i / N)) / 2, th = OFF + (u + k * Math.PI) / NC;
+        var a1 = Math.asin(Math.min(1, c / Math.abs(Math.sin(u)))), a2 = Math.PI - a1;
+        outer.push([RI + a2 / Math.PI * (RO - RI), th]); inner.push([RI + a1 / Math.PI * (RO - RI), th]);
+      }
+      var pts = outer.concat(inner.reverse());
+      // put the points in the direction the rock flows: where it is shallow, flow runs from the rising side to the sinking side
+      var dir = mantleVr(RI + 1, OFF + k * Math.PI / NC + 1e-3) > 0 ? 1 : -1; // rising at the cell's start edge -> top limb flows forward
+      if (dir < 0) pts.reverse();
+      out.push({ pts: pts, c: c });
+    });
+    return out;
+  })();
+  var convPhase = 0;
   function step(dt) {
-    PARTS.forEach(function (p) {
-      if (p.core) { p.th += dt * 0.25 * (1.3 - (p.r - 1300) / 2100 * 0.6); return; }
-      var v = mantleVel(p.r, p.th), sp = 160;
-      p.r += v[0] * dt * sp; p.th += v[1] / p.r * dt * sp * RE / 6;
-      p.age = (p.age || Math.random() * 8) + dt;
-      if (p.age > 8) { p.age = 0; if (p.shallow) { p.r = 6371 - 700 + Math.random() * 600; p.th = (Math.random() - 0.5) * 0.24; } else { p.r = RI + 40 + Math.random() * (RO - RI - 80); p.th = Math.random() * Math.PI * 2; } }
-      if (p.r < RI + 20 || p.r > RO + 60) { p.r = RI + 40 + Math.random() * (RO - RI - 80); p.th = Math.random() * Math.PI * 2; if (p.shallow) { p.r = 6371 - 700 + Math.random() * 600; p.th = (Math.random() - 0.5) * 0.24; } }
-      if (p.shallow && (p.th > 0.14 || p.th < -0.14 || p.r < 5600)) { p.r = 6371 - 700 + Math.random() * 600; p.th = (Math.random() - 0.5) * 0.24; }
+    convPhase += dt;
+    PARTS.forEach(function (p) { p.th += dt * 0.25 * (1.3 - (p.r - 1300) / 2100 * 0.6); });
+  }
+  var HOT = [255, 140, 50], COOL = [80, 160, 255];
+  function mix(t) { return 'rgb(' + [0, 1, 2].map(function (i) { return Math.round(COOL[i] + (HOT[i] - COOL[i]) * t); }).join(',') + ')'; }
+  function arrowHead(ctx, x, y, ang, sz, col) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+    ctx.beginPath(); ctx.moveTo(sz, 0); ctx.lineTo(-sz * 0.7, sz * 0.62); ctx.lineTo(-sz * 0.35, 0); ctx.lineTo(-sz * 0.7, -sz * 0.62); ctx.closePath();
+    ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.stroke(); ctx.restore();
+  }
+  function drawConvection(ctx, g) {
+    var XY = function (r, th) { return [g.cx + Math.sin(th) * r * g.k, g.cy - Math.cos(th) * r * g.k]; };
+    var SPEED = 24, GAP = 70; // px per second along each loop, px between arrows
+    LOOPS.forEach(function (L) {
+      var P = L.pts.map(function (q) { return XY(q[0], q[1]); }), cum = [0];
+      for (var i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+      var tot = cum[cum.length - 1];
+      ctx.lineWidth = 2.4; ctx.lineCap = 'round'; // the loop itself, colored hot (rising) to cool (sinking)
+      for (var i3 = 0; i3 < P.length; i3++) {
+        var q0 = P[i3], q1 = P[(i3 + 1) % P.length];
+        ctx.strokeStyle = mix((1 + Math.cos(NC * (L.pts[i3][1] - OFF))) / 2); ctx.globalAlpha = 0.8;
+        ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]); ctx.stroke();
+      }
+      ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+      var n = Math.max(2, Math.round(tot / GAP)), sp = tot / n, j = 0;
+      for (var m = 0; m < n; m++) {
+        var s = ((convPhase * SPEED + m * sp) % tot + tot) % tot;
+        while (j > 0 && cum[j] > s) j--; while (j < cum.length - 2 && cum[j + 1] < s) j++;
+        var f = (s - cum[j]) / ((cum[j + 1] - cum[j]) || 1), a = P[j], b = P[j + 1];
+        var x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f, th = L.pts[j][1];
+        arrowHead(ctx, x, y, Math.atan2(b[1] - a[1], b[0] - a[0]), 7.5, mix((1 + Math.cos(NC * (th - OFF))) / 2));
+      }
+    });
+    // plates on top: carried from each ridge (above rising rock) toward a trench (above sinking rock)
+    var R = RE * g.k, rr = R + 11;
+    for (var k = 0; k < 2 * NC; k++) {
+      var e0 = OFF + k * Math.PI / NC, e1 = OFF + (k + 1) * Math.PI / NC, ridgeFirst = mantleVr(RI + 1400, e0 + 1e-3) > 0;
+      var from = ridgeFirst ? e0 + 0.07 : e1 - 0.07, to = ridgeFirst ? e1 - 0.07 : e0 + 0.07;
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath();
+      for (var i2 = 0; i2 <= 30; i2++) { var t2 = from + (to - from) * i2 / 30, q = [g.cx + Math.sin(t2) * rr, g.cy - Math.cos(t2) * rr]; if (i2) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+      ctx.stroke();
+      var qe = [g.cx + Math.sin(to) * rr, g.cy - Math.cos(to) * rr], tang = to > from ? Math.atan2(Math.sin(to), Math.cos(to)) : Math.atan2(-Math.sin(to), -Math.cos(to));
+      arrowHead(ctx, qe[0], qe[1], tang, 8, '#fff');
+    }
+    for (k = 0; k < 2 * NC; k++) { // boundary ticks: orange = ridge (plates spread apart), blue = trench (plates come together)
+      var e = OFF + k * Math.PI / NC, rise = mantleVr(RI + 1400, e) > 0, p1 = [g.cx + Math.sin(e) * (R - 2), g.cy - Math.cos(e) * (R - 2)], p2 = [g.cx + Math.sin(e) * (R + 18), g.cy - Math.cos(e) * (R + 18)];
+      ctx.strokeStyle = rise ? 'rgb(255,140,50)' : 'rgb(80,160,255)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
+    }
+    // name one ridge and one trench
+    ctx.font = XL.font(12, true); ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    [[OFF, 'ridge', 'left', 24, 0], [OFF + Math.PI / NC, 'trench', 'right', -26, 0]].forEach(function (a) {
+      var p = [g.cx + Math.sin(a[0]) * (R + a[3]), g.cy - Math.cos(a[0]) * (R + a[3])];
+      ctx.textAlign = a[2]; ctx.strokeText(a[1], p[0] + (a[2] === 'left' ? 4 : -4), p[1]); ctx.fillStyle = '#fff'; ctx.fillText(a[1], p[0] + (a[2] === 'left' ? 4 : -4), p[1]);
     });
   }
   function drawEarth(ctx) {
@@ -2502,17 +2624,12 @@ EXTRA_TABS.push(function (stage) {
     ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1;
     L.forEach(function (l) { if (l.top > 0) { ctx.beginPath(); ctx.arc(g.cx, g.cy, (RE - l.top) * g.k, 0, 7); ctx.stroke(); } });
     if (S.zoom) { ctx.setLineDash([5, 5]); [410, 660].forEach(function (d) { ctx.beginPath(); ctx.arc(g.cx, g.cy, (RE - d) * g.k, 0, 7); ctx.stroke(); }); ctx.setLineDash([]); }
-    // convection particles
+    // mantle convection cells + the plates they carry (whole-Earth view); liquid outer core swirling
     if (S.convect) {
-      PARTS.forEach(function (p) {
-        if (!!p.shallow !== S.zoom) return;
-        var x = g.cx + Math.sin(p.th) * p.r * g.k, y = g.cy - Math.cos(p.th) * p.r * g.k;
-        if (p.core) { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(x - 1, y - 1, 2, 2); return; }
-        if (p.r > RE - 100) return;
-        var v = mantleVel(p.r, p.th), hot = v[0] > 0;
-        ctx.fillStyle = hot ? 'rgba(255,225,120,0.85)' : 'rgba(120,170,255,0.8)';
-        ctx.beginPath(); ctx.arc(x, y, S.zoom ? 2.2 : 1.4, 0, 7); ctx.fill();
-      });
+      if (!S.zoom) {
+        PARTS.forEach(function (p) { var x = g.cx + Math.sin(p.th) * p.r * g.k, y = g.cy - Math.cos(p.th) * p.r * g.k; ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(x - 1, y - 1, 2, 2); });
+        drawConvection(ctx, g);
+      }
     }
     // labels
     if (S.labels) {
@@ -2546,6 +2663,7 @@ EXTRA_TABS.push(function (stage) {
     ctx.font = XL.font(11); ctx.fillStyle = '#cfe3f5'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     var sb = S.zoom ? 100 : 1000, sw = sb * g.k, sx = S.zoom ? 500 : 20; ctx.fillRect(sx, 588, sw, 3); ctx.fillText(sb + ' km', sx, 594);
     if (!S.zoom) ctx.fillText('Drawn to scale. The crust is so thin it’s just the outline!', 20, 610);
+    if (S.zoom && S.convect) { ctx.fillStyle = '#ffd9a8'; ctx.fillText('Convection cells are thousands of km across. Choose Whole Earth to see them turn over.', 20, 612); }
   }
   function drawGraphs(ctx) {
     var x = 690, w = 290, maxD = S.zoom ? 700 : RE, xt = S.zoom ? [0, 100, 200, 300, 400, 500, 600, 700] : [0, 1000, 2000, 3000, 4000, 5000, 6000];
